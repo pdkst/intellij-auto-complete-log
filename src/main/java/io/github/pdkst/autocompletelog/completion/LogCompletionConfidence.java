@@ -1,6 +1,7 @@
 package io.github.pdkst.autocompletelog.completion;
 
 import com.intellij.codeInsight.completion.CompletionConfidence;
+import com.intellij.openapi.editor.Editor;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiExpressionList;
 import com.intellij.psi.PsiFile;
@@ -9,8 +10,9 @@ import com.intellij.psi.PsiMethodCallExpression;
 import com.intellij.psi.PsiReferenceExpression;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.util.ThreeState;
-import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.NotNull;
+
+import java.util.Set;
 
 /**
  * 日志补全信任度
@@ -19,7 +21,17 @@ import org.jetbrains.annotations.NotNull;
 public class LogCompletionConfidence extends CompletionConfidence {
 
     // 日志方法名
-    private static final String[] LOG_METHODS = {"debug", "info", "warn", "error", "trace", "fatal"};
+    private static final Set<String> LOG_METHODS = Set.of("debug", "info", "warn", "error", "trace", "fatal");
+
+    /**
+     * 新版 IDE（261+）实际调用的是 4 参重载，委派给 3 参实现。
+     * 两个重载都保留，保证 221~243 老 IDE 与新版都能正常工作。
+     */
+    @NotNull
+    @Override
+    public ThreeState shouldSkipAutopopup(@NotNull Editor editor, @NotNull PsiElement position, @NotNull PsiFile file, int offset) {
+        return shouldSkipAutopopup(position, file, offset);
+    }
 
     @NotNull
     @Override
@@ -57,7 +69,7 @@ public class LogCompletionConfidence extends CompletionConfidence {
         PsiReferenceExpression methodExpression = methodCall.getMethodExpression();
         String methodName = methodExpression.getReferenceName();
 
-        if (!StringUtils.equalsAny(methodName, LOG_METHODS)) {
+        if (!LOG_METHODS.contains(methodName)) {
             return null;
         }
 

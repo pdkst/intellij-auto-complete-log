@@ -72,7 +72,9 @@ public class LogParameterInsertHandler implements InsertHandler<LookupElement> {
         }
 
         // 执行插入操作
-        WriteCommandAction.runWriteCommandAction(project, () -> {
+        WriteCommandAction.writeCommandAction(project)
+                .withName("Insert log variable")
+                .run(() -> {
             PsiDocumentManager documentManager = PsiDocumentManager.getInstance(project);
             documentManager.doPostponedOperationsAndUnblockDocument(document);
 
@@ -99,6 +101,6 @@ public class LogParameterInsertHandler implements InsertHandler<LookupElement> {
             document.insertString(insertOffset, paramBuilder.toString());
 
             documentManager.commitDocument(document);
-        });
+                });
     }
 }

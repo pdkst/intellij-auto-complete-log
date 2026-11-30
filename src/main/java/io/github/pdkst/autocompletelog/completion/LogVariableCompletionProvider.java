@@ -10,11 +10,11 @@ import com.intellij.psi.*;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.util.ProcessingContext;
 import io.github.pdkst.autocompletelog.util.VariableCollector;
-import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 日志变量补全提供者
@@ -23,7 +23,7 @@ import java.util.Objects;
 public class LogVariableCompletionProvider extends CompletionProvider<CompletionParameters> {
 
     // 日志方法名
-    private static final String[] LOG_METHODS = {"debug", "info", "warn", "error", "trace", "fatal"};
+    private static final Set<String> LOG_METHODS = Set.of("debug", "info", "warn", "error", "trace", "fatal");
 
     @Override
     protected void addCompletions(@NotNull CompletionParameters parameters,
@@ -85,7 +85,7 @@ public class LogVariableCompletionProvider extends CompletionProvider<Completion
         PsiReferenceExpression methodExpression = methodCall.getMethodExpression();
         String methodName = methodExpression.getReferenceName();
         
-        if (!StringUtils.equalsAny(methodName, LOG_METHODS)) {
+        if (!LOG_METHODS.contains(methodName)) {
             return null;
         }
         

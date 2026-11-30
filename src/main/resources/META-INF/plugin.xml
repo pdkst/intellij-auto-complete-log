@@ -7,7 +7,7 @@ https://www.jetbrains.com/help/idea/plugin-development-guidelines.html#plugin-co
 
     <!-- Public plugin name should be written in Title Case.
          Guidelines: https://plugins.jetbrains.com/docs/marketplace/plugin-overview-page.html#plugin-name -->
-    <name>Auto-Complete-Log</name>
+    <name>Auto Complete Log</name>
 
     <!-- A displayed Vendor name or Organization ID displayed on the Plugins Page. -->
     <vendor email="pdkstudio@163.com" url="https://github.com/pdkst">pdk studio</vendor>
@@ -43,9 +43,12 @@ https://www.jetbrains.com/help/idea/plugin-development-guidelines.html#plugin-co
         <completion.contributor
                 language="JAVA"
                 implementationClass="io.github.pdkst.autocompletelog.completion.LogVariableCompletionContributor"/>
-        <!-- 注册日志补全信任度，允许在日志字符串中自动触发补全弹窗 -->
+        <!-- 注册日志补全信任度，允许在日志字符串中自动触发补全弹窗。
+             order="first" 保证先于平台内置 SkipAutopopupInStrings 执行，
+             否则内置实现对字符串返回 YES 会直接跳过弹窗，我们的 NO 不会被读取。 -->
         <completion.confidence
                 language="JAVA"
+                order="first"
                 implementationClass="io.github.pdkst.autocompletelog.completion.LogCompletionConfidence"/>
     </extensions>
     <actions>
@@ -59,6 +62,12 @@ https://www.jetbrains.com/help/idea/plugin-development-guidelines.html#plugin-co
 
     <change-notes>
         <![CDATA[
+        at version 1.5.0
+        <ul>
+            <li>1. 兼容 IntelliJ 2026.3 (263)</li>
+            <li>2. 迁移到 IntelliJ Platform Gradle Plugin 2.x，升级目标平台与工具链</li>
+            <li>3. 替换 WriteCommandAction / CompletionConfidence 等过时 API</li>
+        </ul>
         at version 1.4.0
         <ul>
             <li>1. 兼容 IntelliJ 2026.1 (261)</li>
