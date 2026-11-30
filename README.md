@@ -1,4 +1,4 @@
-# auto-complete-log
+# Auto Complete Log
 
 一个 JetBrains IDE 插件，用于自动补全日志占位符。
 

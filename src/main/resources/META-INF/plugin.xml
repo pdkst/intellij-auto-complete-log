@@ -7,7 +7,7 @@ https://www.jetbrains.com/help/idea/plugin-development-guidelines.html#plugin-co
 
     <!-- Public plugin name should be written in Title Case.
          Guidelines: https://plugins.jetbrains.com/docs/marketplace/plugin-overview-page.html#plugin-name -->
-    <name>Auto-Complete-Log</name>
+    <name>Auto Complete Log</name>
 
     <!-- A displayed Vendor name or Organization ID displayed on the Plugins Page. -->
     <vendor email="pdkstudio@163.com" url="https://github.com/pdkst">pdk studio</vendor>
