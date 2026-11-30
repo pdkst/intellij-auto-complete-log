@@ -23,9 +23,19 @@ public class LogCompletionConfidence extends CompletionConfidence {
     // 日志方法名
     private static final Set<String> LOG_METHODS = Set.of("debug", "info", "warn", "error", "trace", "fatal");
 
+    /**
+     * 新版 IDE（261+）实际调用的是 4 参重载，委派给 3 参实现。
+     * 两个重载都保留，保证 221~243 老 IDE 与新版都能正常工作。
+     */
     @NotNull
     @Override
     public ThreeState shouldSkipAutopopup(@NotNull Editor editor, @NotNull PsiElement position, @NotNull PsiFile file, int offset) {
+        return shouldSkipAutopopup(position, file, offset);
+    }
+
+    @NotNull
+    @Override
+    public ThreeState shouldSkipAutopopup(@NotNull PsiElement position, @NotNull PsiFile file, int offset) {
         // 检查是否在字符串字面量中
         PsiLiteralExpression literalExpression = PsiTreeUtil.getParentOfType(position, PsiLiteralExpression.class);
         if (literalExpression == null) {

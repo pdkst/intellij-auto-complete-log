@@ -43,9 +43,12 @@ https://www.jetbrains.com/help/idea/plugin-development-guidelines.html#plugin-co
         <completion.contributor
                 language="JAVA"
                 implementationClass="io.github.pdkst.autocompletelog.completion.LogVariableCompletionContributor"/>
-        <!-- 注册日志补全信任度，允许在日志字符串中自动触发补全弹窗 -->
+        <!-- 注册日志补全信任度，允许在日志字符串中自动触发补全弹窗。
+             order="first" 保证先于平台内置 SkipAutopopupInStrings 执行，
+             否则内置实现对字符串返回 YES 会直接跳过弹窗，我们的 NO 不会被读取。 -->
         <completion.confidence
                 language="JAVA"
+                order="first"
                 implementationClass="io.github.pdkst.autocompletelog.completion.LogCompletionConfidence"/>
     </extensions>
     <actions>
