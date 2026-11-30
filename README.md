@@ -62,21 +62,20 @@ intellij-auto-complete-log/
 
 ## 技术栈
 
-- **Java 11**
-- **IntelliJ Platform Plugin SDK** (version: 2022.1.4)
-- **Gradle** + `org.jetbrains.intellij` 插件
+- **Java 25 工具链**（-release 21，兼容旧版 IDE）
+- **IntelliJ Platform SDK** (target: 2026.3 / build 263)
+- **Gradle 9.9.1** + `org.jetbrains.intellij.platform` 2.20.1
 
 ## 依赖
 
-- `org.apache.commons:commons-lang3:3.13.0`
-- `ch.qos.logback:logback-classic:1.5.0`
-- `org.projectlombok:lombok:1.18.30` (compile only)
+- `org.apache.commons:commons-lang3:3.18.0`
+- `org.projectlombok:lombok:1.18.48` (compile only)
 
 ## 兼容性
 
 - **since-build**: 221
-- **until-build**: 241.*
-- 支持 IDE: IntelliJ IDEA (IC)
+- **until-build**: 263.*
+- 支持 IDE: IntelliJ IDEA (IC / 2025.3+ 统一产物)
 
 ## 使用方法
 
@@ -86,6 +85,14 @@ intellij-auto-complete-log/
 4. 插件会自动在日志字符串中补全对应的 `{}` 占位符
 
 ## 版本历史
+
+### v1.5.0
+- 升级目标平台到 IntelliJ IDEA 2026.3 (263)
+- 迁移到 IntelliJ Platform Gradle Plugin 2.x（Gradle 9 / Java 25）
+- 替换过时 API：`WriteCommandAction` Builder、`CompletionConfidence` 4 参重载
+
+### v1.4.0
+- 兼容 IntelliJ 2026.1 (261)
 
 ### v1.3.0
 - 版本升级

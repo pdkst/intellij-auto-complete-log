@@ -15,8 +15,12 @@ import org.apache.commons.lang3.StringUtils;
 
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.Set;
 
 public class AutoCompleteAction extends AnAction {
+
+    private static final Set<String> LOG_METHODS = Set.of("debug", "info", "warn", "error", "trace", "fatal");
+
     public AutoCompleteAction() {
         System.out.println("init ........");
     }
@@ -40,7 +44,7 @@ public class AutoCompleteAction extends AnAction {
 
         assert methodCallExpression != null;
         PsiReferenceExpression methodExpression = methodCallExpression.getMethodExpression();
-        if (!StringUtils.containsAny(methodExpression.getReferenceName(), "debug", "info", "warn", "error", "trace", "fatal")) {
+        if (!LOG_METHODS.contains(methodExpression.getReferenceName())) {
             return;
         }
 
@@ -55,7 +59,9 @@ public class AutoCompleteAction extends AnAction {
             return;
         }
 
-        WriteCommandAction.runWriteCommandAction(project, () -> {
+        WriteCommandAction.writeCommandAction(project)
+                .withName("Auto complete log placeholders")
+                .run(() -> {
             PsiDocumentManager documentManager = PsiDocumentManager.getInstance(project);
             Document document = editor.getDocument();
             documentManager.doPostponedOperationsAndUnblockDocument(document);
@@ -68,7 +74,7 @@ public class AutoCompleteAction extends AnAction {
                 System.out.println("Error: " + e1.getMessage());
             }
             documentManager.commitDocument(document);
-        });
+                });
     }
 
     private static String reformat(PsiExpression[] parameters) {
