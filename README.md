@@ -86,6 +86,9 @@ intellij-auto-complete-log/
 
 ## 版本历史
 
+### v1.5.1
+- 删除日志字符串占位符时自动同步删除对应参数（无需按快捷键）
+
 ### v1.5.0
 - 升级目标平台到 IntelliJ IDEA 2026.3 (263)
 - 迁移到 IntelliJ Platform Gradle Plugin 2.x（Gradle 9 / Java 25）
