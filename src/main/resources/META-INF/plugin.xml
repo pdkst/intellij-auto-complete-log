@@ -19,16 +19,47 @@ https://www.jetbrains.com/help/idea/plugin-development-guidelines.html#plugin-co
      https://plugins.jetbrains.com/docs/marketplace/plugin-overview-page.html#plugin-description -->
     <description>
         <![CDATA[
-    Auto-completion of logs:<br>
-    When the user edits log.info("method=> var1={}", var1);<br>
-    such output log code, delete var1 in the string while deleting var1 after it, add <em>var2</em> local variable in the variable<br>
-    while adding <em>var2={}</em> to the string end<br>
-    <em>Shortcut: CTRL+;</em>
+<b>Auto Complete Log</b> keeps your logging statements clean and in sync: the <code>{}</code> placeholders in the message always match the arguments that follow, and variables can be completed right where you write the log message.
 
-    自动补全logs：<br>
-    实现一个jetbrains插件，<br>
-    在用户编辑log.info("method=> var1={}", var1);这样的输出日志的代码时，删除字符串中的var1的时候，同时删除后面的var1，在变量中添加var2本地变量时，同时在前面的字符串追加var2={}<br>
-    <em>快捷键：CTRL+;</em>
+<p><b>Features</b></p>
+<ul>
+  <li><b>Delete a placeholder, delete its argument.</b> Remove <code>var1={}</code> from the message and the trailing <code>var1</code> argument is removed with it, instantly and without a shortcut. Works with Backspace, Delete, selection delete and Cut.</li>
+  <li><b>Add an argument, add its placeholder.</b> Press <code>Ctrl+;</code> on a log call to rebuild the message from the current argument list: adding <code>var2</code> appends <code>var2={}</code>, and removing an argument drops its placeholder.</li>
+  <li><b>Complete variables inside the string.</b> Type a variable prefix in the log message and get suggestions from the current scope - locals, parameters, fields, static and inherited members. Choosing one appends the variable to the argument list and writes <code>={}</code> for you.</li>
+  <li><b>All common log levels.</b> Works with <code>debug</code>, <code>info</code>, <code>warn</code>, <code>error</code>, <code>trace</code> and <code>fatal</code>.</li>
+</ul>
+
+<p><b>Example</b></p>
+<pre><code>log.info("method=&gt; var1={}", var1);
+// add argument var2, then press Ctrl+;
+log.info("method=&gt; var1={}, var2={}", var1, var2);
+// delete "var1={}" from the string - var1 is removed automatically
+log.info("method=&gt; var2={}", var2);</code></pre>
+
+<p><b>Shortcut:</b> <code>Ctrl+;</code> - sync placeholders with the argument list.</p>
+<p>Compatible with IntelliJ IDEA 2022.1 (221) - 2026.3 (263.*).</p>
+
+<hr/>
+
+<b>Auto Complete Log</b> 让日志语句始终整洁：字符串中的 <code>{}</code> 占位符与后面的参数始终保持一致，并且可以直接在日志字符串中补全变量。
+
+<p><b>功能特性</b></p>
+<ul>
+  <li><b>删除占位符即删除参数。</b> 删除字符串中的 <code>var1={}</code> 时，后面的 <code>var1</code> 参数会被同步删除，实时生效、无需快捷键；支持退格、Delete、选中删除与剪切。</li>
+  <li><b>添加参数即添加占位符。</b> 在日志调用处按 <code>Ctrl+;</code>，以当前参数列表重建字符串：新增 <code>var2</code> 会追加 <code>var2={}</code>，删除参数则移除对应占位符。</li>
+  <li><b>字符串内变量补全。</b> 在日志字符串中输入变量名前缀，即可从当前作用域（局部变量、方法参数、成员变量、静态变量及继承成员）获得补全建议；选中后自动把变量加入参数列表并写入 <code>={}</code>。</li>
+  <li><b>覆盖常用日志级别。</b> 支持 <code>debug</code>、<code>info</code>、<code>warn</code>、<code>error</code>、<code>trace</code>、<code>fatal</code>。</li>
+</ul>
+
+<p><b>示例</b></p>
+<pre><code>log.info("method=&gt; var1={}", var1);
+// 新增参数 var2，按 Ctrl+;
+log.info("method=&gt; var1={}, var2={}", var1, var2);
+// 删除字符串中的 "var1={}" - var1 参数自动移除
+log.info("method=&gt; var2={}", var2);</code></pre>
+
+<p><b>快捷键：</b><code>Ctrl+;</code> - 将占位符与参数列表双向同步。</p>
+<p>兼容 IntelliJ IDEA 2022.1 (221) - 2026.3 (263.*)。</p>
         ]]>
     </description>
     <!-- Product and plugin compatibility requirements.
