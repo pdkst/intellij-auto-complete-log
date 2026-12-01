@@ -39,9 +39,11 @@ https://www.jetbrains.com/help/idea/plugin-development-guidelines.html#plugin-co
     <!-- Extension points defined by the plugin.
          Read more: https://plugins.jetbrains.com/docs/intellij/plugin-extension-points.html -->
     <applicationListeners>
-        <!-- 监听日志字符串中占位符删除，自动同步删除对应参数 -->
+        <!-- 项目打开时注册编辑器/文档监听器，实现删除占位符自动同步删除参数。
+             注意：EditorFactoryListener 不是 message bus topic，
+             因此这里监听 ProjectManager.TOPIC 并在 projectOpened 中注册编辑器监听器。 -->
         <listener class="io.github.pdkst.autocompletelog.LogPlaceholderDeleteListener"
-                  topic="com.intellij.openapi.editor.event.EditorFactoryListener"/>
+                  topic="com.intellij.openapi.project.ProjectManagerListener"/>
     </applicationListeners>
     <extensions defaultExtensionNs="com.intellij">
         <!-- 注册日志变量补全贡献者 -->
@@ -67,6 +69,10 @@ https://www.jetbrains.com/help/idea/plugin-development-guidelines.html#plugin-co
 
     <change-notes>
         <![CDATA[
+        at version 1.5.2
+        <ul>
+            <li>1. 修复删除日志字符串占位符时自动同步删参数不生效的问题（监听器注册方式修正）</li>
+        </ul>
         at version 1.5.1
         <ul>
             <li>1. 删除日志字符串占位符时自动同步删除对应参数（无需按快捷键）</li>

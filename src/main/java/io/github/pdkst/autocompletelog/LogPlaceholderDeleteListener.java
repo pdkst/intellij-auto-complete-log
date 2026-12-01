@@ -1,6 +1,7 @@
 package io.github.pdkst.autocompletelog;
 
 import com.intellij.openapi.Disposable;
+import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.command.undo.UndoManager;
@@ -11,8 +12,12 @@ import com.intellij.openapi.editor.event.BulkAwareDocumentListener;
 import com.intellij.openapi.editor.event.DocumentEvent;
 import com.intellij.openapi.editor.event.EditorFactoryEvent;
 import com.intellij.openapi.editor.event.EditorFactoryListener;
+import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.project.ProjectLocator;
+import com.intellij.openapi.project.ProjectManagerListener;
 import com.intellij.openapi.util.TextRange;
+import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiExpression;
@@ -39,18 +44,13 @@ import java.util.regex.Pattern;
  * <p>例如删除 {@code log.info("method=> var1={}", var1)} 字符串中的 {@code var1}
  * 时，自动移除后面的参数 {@code var1}，无需手动按快捷键。</p>
  *
- * <p>实现要点：</p>
- * <ul>
- *   <li>通过 EditorFactoryListener 给每个文档的 Document 注册监听器；</li>
- *   <li>在 beforeDocumentChange/documentChanged 中对占位符名做纯文本快照对比，
- *       找出被删掉的名字（纯文本避免监听器内 PSI 尚未提交的时序问题）；</li>
- *   <li>实际文档修改放到 invokeLater + WriteCommandAction 中执行，
- *       避免监听器内改文档（IDEA 不允许）并保证撤销/重做正确；</li>
- *   <li>修改前用 PSI 校验该字符串确实是日志调用的第一个参数；</li>
- *   <li>用 inProgress 集合防止自身修改再次触发监听。</li>
- * </ul>
+ * <p>注册方式：实现 ProjectManagerListener（标准 message bus topic），
+ * 在项目打开时通过 EditorFactory.addEditorFactoryListener 注册编辑器监听器。
+ * 注意：EditorFactoryListener 本身不是 topic，无法通过 applicationListeners 直接注册。</p>
  */
-public final class LogPlaceholderDeleteListener implements EditorFactoryListener, Disposable {
+public final class LogPlaceholderDeleteListener implements ProjectManagerListener, Disposable {
+
+    private static final Logger LOG = Logger.getInstance(LogPlaceholderDeleteListener.class);
 
     /** 匹配 name={} 形式的占位符 */
     private static final Pattern PLACEHOLDER = Pattern.compile("([\\p{javaJavaIdentifierStart}][\\p{javaJavaIdentifierPart}]*)=\\{\\}");
@@ -63,23 +63,59 @@ public final class LogPlaceholderDeleteListener implements EditorFactoryListener
     /** 记录变更前占位符名（纯文本解析） */
     private final Map<Document, Set<String>> beforeNames = new WeakHashMap<>();
 
+    /** 是否已经向 EditorFactory 注册过编辑器监听器 */
+    private volatile boolean editorListenerRegistered = false;
+
+    /** 已注册 document 监听的文档，避免重复注册 */
+    private final Set<Document> registeredDocuments = Collections.newSetFromMap(new WeakHashMap<>());
+
+    @SuppressWarnings("removal")
     @Override
-    public void editorCreated(@NotNull EditorFactoryEvent event) {
-        Editor editor = event.getEditor();
-        if (editor.getProject() == null) {
+    public void projectOpened(@NotNull Project project) {
+        // EditorFactoryListener 不是 message bus topic，必须用 EditorFactory API 注册。
+        // 该调用是幂等的：只注册一次，生命周期由 this(Disposable) 管理。
+        if (editorListenerRegistered) {
             return;
         }
+        synchronized (this) {
+            if (editorListenerRegistered) {
+                return;
+            }
+            LOG.debug("Registering editor factory listener for log placeholder auto-delete");
+            EditorFactory.getInstance().addEditorFactoryListener(new EditorFactoryListener() {
+                @Override
+                public void editorCreated(@NotNull EditorFactoryEvent event) {
+                    LOG.debug("editorCreated: registering document listener");
+                    registerDocumentListener(event.getEditor());
+                }
+
+                @Override
+                public void editorReleased(@NotNull EditorFactoryEvent event) {
+                    // document listener 由 this(Disposable) 统一管理
+                }
+            }, this);
+
+            // 项目打开时编辑器可能已经创建，补注册当前已打开的编辑器
+            for (Editor editor : EditorFactory.getInstance().getAllEditors()) {
+                registerDocumentListener(editor);
+            }
+            editorListenerRegistered = true;
+        }
+    }
+
+    /** 给指定 editor 的 Document 注册删除监听（每个 Document 只注册一次） */
+    private void registerDocumentListener(Editor editor) {
         Document document = editor.getDocument();
+        if (!registeredDocuments.add(document)) {
+            return;  // 已注册过，避免同一 Document 多个 editor 视图重复注册
+        }
         EditorFactory.getInstance().getEventMulticaster().addDocumentListener(
                 new BulkAwareDocumentListener.Simple() {
                     @Override
                     public void beforeDocumentChangeNonBulk(@NotNull DocumentEvent e) {
-                        if (inProgress.contains(document)) {
-                            return;
-                        }
-                        Project project = editor.getProject();
-                        if (project == null || project.isDisposed()
-                                || UndoManager.getInstance(project).isUndoOrRedoInProgress()) {
+                        Project p = resolveProject(editor);
+                        if (p == null || inProgress.contains(document)
+                                || UndoManager.getInstance(p).isUndoOrRedoInProgress()) {
                             return;
                         }
                         beforeNames.put(document, placeholderNamesAt(document, e.getOffset()));
@@ -92,13 +128,9 @@ public final class LogPlaceholderDeleteListener implements EditorFactoryListener
                             beforeNames.remove(document);
                             return;
                         }
-                        if (inProgress.contains(document)) {
-                            beforeNames.remove(document);
-                            return;
-                        }
-                        Project project = editor.getProject();
-                        if (project == null || project.isDisposed()
-                                || UndoManager.getInstance(project).isUndoOrRedoInProgress()) {
+                        Project p = resolveProject(editor);
+                        if (p == null || inProgress.contains(document)
+                                || UndoManager.getInstance(p).isUndoOrRedoInProgress()) {
                             beforeNames.remove(document);
                             return;
                         }
@@ -116,23 +148,36 @@ public final class LogPlaceholderDeleteListener implements EditorFactoryListener
 
                         Set<String> removedNames = namesBefore;
                         final int deletionOffset = e.getOffset();
+                        LOG.debug("Placeholder deleted: " + removedNames + ", scheduling arg removal");
                         ApplicationManager.getApplication().invokeLater(() -> {
-                            if (project.isDisposed() || !document.isWritable()) {
+                            if (p.isDisposed() || !document.isWritable()) {
                                 return;
                             }
-                            WriteCommandAction.writeCommandAction(project)
+                            WriteCommandAction.writeCommandAction(p)
                                     .withName("Remove log argument")
-                                    .run(() -> removeArguments(document, project, deletionOffset, removedNames));
-                        }, o -> project.isDisposed());
+                                    .run(() -> removeArguments(document, p, deletionOffset, removedNames));
+                        }, o -> p.isDisposed());
                     }
                 },
-                this  // 以本监听器作为 parent disposable，插件卸载/IDE 关闭时自动清理
+                this
         );
     }
 
-    @Override
-    public void editorReleased(@NotNull EditorFactoryEvent event) {
-        // document listener 由 this(Disposable) 统一管理，无需单独移除
+    /**
+     * 获取 editor 所属项目。editor.getProject() 在 editorCreated 时可能为 null，
+     * 此时通过文件→项目映射兜底。
+     */
+    private static Project resolveProject(Editor editor) {
+        Project project = editor.getProject();
+        if (project != null) {
+            return project;
+        }
+        Document document = editor.getDocument();
+        VirtualFile file = FileDocumentManager.getInstance().getFile(document);
+        if (file == null) {
+            return null;
+        }
+        return ProjectLocator.getInstance().guessProjectForFile(file);
     }
 
     /**
@@ -269,5 +314,6 @@ public final class LogPlaceholderDeleteListener implements EditorFactoryListener
     public void dispose() {
         inProgress.clear();
         beforeNames.clear();
+        registeredDocuments.clear();
     }
 }
