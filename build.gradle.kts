@@ -55,4 +55,13 @@ tasks {
         // 禁用插件验证器下载
         jvmArgs("-Dide.plugins.snapshot.on.unload.fail=false")
     }
+
+    publishPlugin {
+        // 发布 token 从本机 ~/.gradle/gradle.properties 的 intellijPlatformPublishingToken
+        // 或环境变量 PUBLISH_TOKEN 读取，不写入仓库。
+        token.set(
+            providers.gradleProperty("intellijPlatformPublishingToken")
+                .orElse(providers.environmentVariable("PUBLISH_TOKEN"))
+        )
+    }
 }
