@@ -4,8 +4,7 @@ import com.intellij.codeInsight.completion.CompletionParameters;
 import com.intellij.codeInsight.completion.CompletionProvider;
 import com.intellij.codeInsight.completion.CompletionResultSet;
 import com.intellij.codeInsight.lookup.LookupElementBuilder;
-import com.intellij.openapi.editor.Document;
-import com.intellij.openapi.util.TextRange;
+import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.psi.*;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.util.ProcessingContext;
@@ -25,9 +24,21 @@ public class LogVariableCompletionProvider extends CompletionProvider<Completion
     // 日志方法名
     private static final Set<String> LOG_METHODS = Set.of("debug", "info", "warn", "error", "trace", "fatal");
 
+    private static final Logger LOG = Logger.getInstance(LogVariableCompletionProvider.class);
+
     @Override
     protected void addCompletions(@NotNull CompletionParameters parameters,
                                   @NotNull ProcessingContext context,
+                                  @NotNull CompletionResultSet result) {
+        try {
+            doAddCompletions(parameters, result);
+        } catch (Exception e) {
+            // 补全提供者抛异常会中断整个补全流程（弹窗直接不出现），这里兜底只记录日志
+            LOG.warn("Failed to collect log variables for completion", e);
+        }
+    }
+
+    private void doAddCompletions(@NotNull CompletionParameters parameters,
                                   @NotNull CompletionResultSet result) {
         PsiElement position = parameters.getPosition();
         
@@ -114,39 +125,31 @@ public class LogVariableCompletionProvider extends CompletionProvider<Completion
     }
     
     /**
-     * 提取当前位置的变量名前缀
+     * 提取当前位置的变量名前缀。
+     *
+     * <p>注意：补全时 {@code parameters.getPosition()} 来自一份在光标处插入了
+     * {@code IntelliJRulezzz} 占位符的 PSI 副本，其偏移量比真实编辑器文档更大，
+     * 因此只能基于副本自身的文本（{@code literal.getText()}）和偏移量计算，
+     * 绝不能拿副本的 range 去读 Editor 的 Document，否则会抛 IndexOutOfBoundsException
+     * 并导致整个补全被中断（弹窗不出现）。</p>
      */
     private String extractVariablePrefix(CompletionParameters parameters, PsiLiteralExpression literal) {
-        Document document = parameters.getEditor().getDocument();
-        int offset = parameters.getOffset();
-        
-        // 获取字符串的内容范围（不包括引号）
-        TextRange literalRange = literal.getTextRange();
-        int contentStart = literalRange.getStartOffset() + 1;
-        int contentEnd = literalRange.getEndOffset() - 1;
-        
-        // 确保光标在字符串内容中
-        if (offset < contentStart || offset > contentEnd) {
+        String literalText = literal.getText();
+        int offsetInLiteral = parameters.getOffset() - literal.getTextRange().getStartOffset();
+
+        // 下标 0 是左引号，因此有效内容从 1 开始
+        if (offsetInLiteral < 1 || offsetInLiteral > literalText.length()) {
             return null;
         }
-        
-        // 获取字符串内容
-        String fullContent = document.getText(new TextRange(contentStart, contentEnd));
-        int relativeOffset = offset - contentStart;
-        
-        // 从光标位置向前查找，确定变量名的开始位置
-        int varStart = relativeOffset;
-        while (varStart > 0 && isValidIdentifierChar(fullContent.charAt(varStart - 1))) {
+
+        // 从光标位置向前查找，确定变量名的开始位置（不越过左引号）
+        int varStart = offsetInLiteral;
+        while (varStart > 1 && isValidIdentifierChar(literalText.charAt(varStart - 1))) {
             varStart--;
         }
-        
-        // 提取变量名前缀
-        if (varStart < relativeOffset) {
-            return fullContent.substring(varStart, relativeOffset);
-        }
-        
+
         // 空前缀时也允许触发补全
-        return "";
+        return literalText.substring(varStart, offsetInLiteral);
     }
     
     private boolean isValidIdentifierChar(char c) {

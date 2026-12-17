@@ -1,6 +1,5 @@
 package io.github.pdkst.autocompletelog;
 
-import com.intellij.openapi.Disposable;
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.command.WriteCommandAction;
@@ -35,6 +34,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -48,7 +48,7 @@ import java.util.regex.Pattern;
  * 在项目打开时通过 EditorFactory.addEditorFactoryListener 注册编辑器监听器。
  * 注意：EditorFactoryListener 本身不是 topic，无法通过 applicationListeners 直接注册。</p>
  */
-public final class LogPlaceholderDeleteListener implements ProjectManagerListener, Disposable {
+public final class LogPlaceholderDeleteListener implements ProjectManagerListener {
 
     private static final Logger LOG = Logger.getInstance(LogPlaceholderDeleteListener.class);
 
@@ -63,104 +63,119 @@ public final class LogPlaceholderDeleteListener implements ProjectManagerListene
     /** 记录变更前占位符名（纯文本解析） */
     private final Map<Document, Set<String>> beforeNames = new WeakHashMap<>();
 
-    /** 是否已经向 EditorFactory 注册过编辑器监听器 */
-    private volatile boolean editorListenerRegistered = false;
-
-    /** 已注册 document 监听的文档，避免重复注册 */
-    private final Set<Document> registeredDocuments = Collections.newSetFromMap(new WeakHashMap<>());
+    /** 每个项目已注册的监听器，随项目生命周期释放（项目关闭时自动解除注册） */
+    private final Map<Project, ProjectRegistration> registrations = new ConcurrentHashMap<>();
 
     @SuppressWarnings("removal")
     @Override
     public void projectOpened(@NotNull Project project) {
         // EditorFactoryListener 不是 message bus topic，必须用 EditorFactory API 注册。
-        // 该调用是幂等的：只注册一次，生命周期由 this(Disposable) 管理。
-        if (editorListenerRegistered) {
-            return;
-        }
-        synchronized (this) {
-            if (editorListenerRegistered) {
-                return;
-            }
+        // 以 project 作为 Disposable 父节点：项目关闭时监听器自动注销，避免全局监听器泄漏。
+        registrations.computeIfAbsent(project, p -> {
+            ProjectRegistration registration = new ProjectRegistration(p);
             LOG.debug("Registering editor factory listener for log placeholder auto-delete");
             EditorFactory.getInstance().addEditorFactoryListener(new EditorFactoryListener() {
                 @Override
                 public void editorCreated(@NotNull EditorFactoryEvent event) {
+                    Editor editor = event.getEditor();
+                    if (resolveProject(editor) != p) {
+                        return;  // 其它项目的编辑器由各自注册的监听器处理
+                    }
                     LOG.debug("editorCreated: registering document listener");
-                    registerDocumentListener(event.getEditor());
+                    registration.registerDocumentListener(editor);
                 }
+            }, p);
 
-                @Override
-                public void editorReleased(@NotNull EditorFactoryEvent event) {
-                    // document listener 由 this(Disposable) 统一管理
-                }
-            }, this);
-
-            // 项目打开时编辑器可能已经创建，补注册当前已打开的编辑器
+            // 项目打开时编辑器可能已经创建，补注册当前已打开且属于该项目的编辑器
             for (Editor editor : EditorFactory.getInstance().getAllEditors()) {
-                registerDocumentListener(editor);
+                if (resolveProject(editor) == p) {
+                    registration.registerDocumentListener(editor);
+                }
             }
-            editorListenerRegistered = true;
-        }
+            return registration;
+        });
     }
 
-    /** 给指定 editor 的 Document 注册删除监听（每个 Document 只注册一次） */
-    private void registerDocumentListener(Editor editor) {
-        Document document = editor.getDocument();
-        if (!registeredDocuments.add(document)) {
-            return;  // 已注册过，避免同一 Document 多个 editor 视图重复注册
+    @Override
+    public void projectClosed(@NotNull Project project) {
+        registrations.remove(project);
+        beforeNames.clear();
+    }
+
+    /**
+     * 单个项目的注册状态：以项目作为 Disposable 父节点注册文档监听，
+     * 项目关闭时由平台统一释放，不会残留在应用级 Disposable 根节点上。
+     */
+    private final class ProjectRegistration {
+
+        private final Project project;
+
+        /** 已注册 document 监听的文档，避免重复注册 */
+        private final Set<Document> registeredDocuments = Collections.newSetFromMap(new WeakHashMap<>());
+
+        ProjectRegistration(Project project) {
+            this.project = project;
         }
-        EditorFactory.getInstance().getEventMulticaster().addDocumentListener(
-                new BulkAwareDocumentListener.Simple() {
-                    @Override
-                    public void beforeDocumentChangeNonBulk(@NotNull DocumentEvent e) {
-                        Project p = resolveProject(editor);
-                        if (p == null || inProgress.contains(document)
-                                || UndoManager.getInstance(p).isUndoOrRedoInProgress()) {
-                            return;
-                        }
-                        beforeNames.put(document, placeholderNamesAt(document, e.getOffset()));
-                    }
 
-                    @Override
-                    public void documentChangedNonBulk(@NotNull DocumentEvent e) {
-                        // 只处理删除（oldLength > 0）
-                        if (e.getOldLength() <= 0 || e.getOldFragment().length() == 0) {
-                            beforeNames.remove(document);
-                            return;
-                        }
-                        Project p = resolveProject(editor);
-                        if (p == null || inProgress.contains(document)
-                                || UndoManager.getInstance(p).isUndoOrRedoInProgress()) {
-                            beforeNames.remove(document);
-                            return;
-                        }
-
-                        Set<String> namesBefore = beforeNames.remove(document);
-                        if (namesBefore == null || namesBefore.isEmpty()) {
-                            return;
-                        }
-
-                        Set<String> namesAfter = placeholderNamesAt(document, e.getOffset());
-                        namesBefore.removeAll(namesAfter);
-                        if (namesBefore.isEmpty()) {
-                            return;
-                        }
-
-                        Set<String> removedNames = namesBefore;
-                        final int deletionOffset = e.getOffset();
-                        LOG.debug("Placeholder deleted: " + removedNames + ", scheduling arg removal");
-                        ApplicationManager.getApplication().invokeLater(() -> {
-                            if (p.isDisposed() || !document.isWritable()) {
+        /** 给指定 editor 的 Document 注册删除监听（每个 Document 只注册一次） */
+        void registerDocumentListener(Editor editor) {
+            Document document = editor.getDocument();
+            if (!registeredDocuments.add(document)) {
+                return;  // 已注册过，避免同一 Document 多个 editor 视图重复注册
+            }
+            EditorFactory.getInstance().getEventMulticaster().addDocumentListener(
+                    new BulkAwareDocumentListener.Simple() {
+                        @Override
+                        public void beforeDocumentChangeNonBulk(@NotNull DocumentEvent e) {
+                            Project p = project;
+                            if (p.isDisposed() || inProgress.contains(document)
+                                    || UndoManager.getInstance(p).isUndoOrRedoInProgress()) {
                                 return;
                             }
-                            WriteCommandAction.writeCommandAction(p)
-                                    .withName("Remove log argument")
-                                    .run(() -> removeArguments(document, p, deletionOffset, removedNames));
-                        }, o -> p.isDisposed());
-                    }
-                },
-                this
-        );
+                            beforeNames.put(document, placeholderNamesAt(document, e.getOffset()));
+                        }
+
+                        @Override
+                        public void documentChangedNonBulk(@NotNull DocumentEvent e) {
+                            // 只处理删除（oldLength > 0）
+                            if (e.getOldLength() <= 0 || e.getOldFragment().length() == 0) {
+                                beforeNames.remove(document);
+                                return;
+                            }
+                            Project p = project;
+                            if (p.isDisposed() || inProgress.contains(document)
+                                    || UndoManager.getInstance(p).isUndoOrRedoInProgress()) {
+                                beforeNames.remove(document);
+                                return;
+                            }
+
+                            Set<String> namesBefore = beforeNames.remove(document);
+                            if (namesBefore == null || namesBefore.isEmpty()) {
+                                return;
+                            }
+
+                            Set<String> namesAfter = placeholderNamesAt(document, e.getOffset());
+                            namesBefore.removeAll(namesAfter);
+                            if (namesBefore.isEmpty()) {
+                                return;
+                            }
+
+                            Set<String> removedNames = namesBefore;
+                            final int deletionOffset = e.getOffset();
+                            LOG.debug("Placeholder deleted: " + removedNames + ", scheduling arg removal");
+                            ApplicationManager.getApplication().invokeLater(() -> {
+                                if (p.isDisposed() || !document.isWritable()) {
+                                    return;
+                                }
+                                WriteCommandAction.writeCommandAction(p)
+                                        .withName("Remove log argument")
+                                        .run(() -> removeArguments(document, p, deletionOffset, removedNames));
+                            }, o -> p.isDisposed());
+                        }
+                    },
+                    project
+            );
+        }
     }
 
     /**
@@ -308,12 +323,5 @@ public final class LogPlaceholderDeleteListener implements ProjectManagerListene
         } finally {
             inProgress.remove(document);
         }
-    }
-
-    @Override
-    public void dispose() {
-        inProgress.clear();
-        beforeNames.clear();
-        registeredDocuments.clear();
     }
 }
